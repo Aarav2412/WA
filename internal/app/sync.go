@@ -80,10 +80,9 @@ func (a *App) Sync(ctx context.Context, opts SyncOptions) (SyncResult, error) {
 	}
 
 	handlerID := a.wa.AddEventHandler(func(evt interface{}) {
-		lastEvent.Store(time.Now().UTC().UnixNano())
-
 		switch v := evt.(type) {
 		case *events.Message:
+			lastEvent.Store(time.Now().UTC().UnixNano())
 			pm := wa.ParseLiveMessage(v)
 			if pm.ReactionToID != "" && pm.ReactionEmoji == "" && v.Message != nil && v.Message.GetEncReactionMessage() != nil {
 				if reaction, err := a.wa.DecryptReaction(ctx, v); err == nil && reaction != nil {
@@ -105,6 +104,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOptions) (SyncResult, error) {
 				fmt.Fprintf(os.Stderr, "\rSynced %d messages...", messagesStored.Load())
 			}
 		case *events.HistorySync:
+			lastEvent.Store(time.Now().UTC().UnixNano())
 			fmt.Fprintf(os.Stderr, "\nProcessing history sync (%d conversations)...\n", len(v.Data.Conversations))
 			for _, conv := range v.Data.Conversations {
 				lastEvent.Store(time.Now().UTC().UnixNano())

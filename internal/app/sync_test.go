@@ -235,6 +235,43 @@ func TestSyncStoresDisplayText(t *testing.T) {
 	}
 }
 
+func TestSyncOnceExitsWithNonMessageEvents(t *testing.T) {
+	a := newTestApp(t)
+	f := newFakeWA()
+	a.wa = f
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Continuously emit non-message events (Connected) during the idle wait.
+	// Before the fix, these would reset the idle timer and cause sync --once to hang.
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(30 * time.Millisecond):
+				f.emit(&events.Connected{})
+			}
+		}
+	}()
+
+	start := time.Now()
+	_, err := a.Sync(ctx, SyncOptions{
+		Mode:     SyncModeOnce,
+		AllowQR:  false,
+		IdleExit: 200 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	elapsed := time.Since(start)
+	if elapsed > 1500*time.Millisecond {
+		t.Fatalf("sync --once took %s; non-message events should not reset the idle timer", elapsed)
+	}
+}
+
 func TestSyncOnceIdleExit(t *testing.T) {
 	a := newTestApp(t)
 	f := newFakeWA()
