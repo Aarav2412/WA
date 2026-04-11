@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -95,14 +96,25 @@ func newAuthStatusCmd(flags *rootFlags) *cobra.Command {
 				return err
 			}
 			authed := a.WA().IsAuthed()
+			linkedJID := a.WA().LinkedJID()
 
 			if flags.asJSON {
-				return out.WriteJSON(os.Stdout, map[string]any{
-					"authenticated": authed,
-				})
+				data := map[string]any{"authenticated": authed}
+				if linkedJID != "" {
+					data["linked_jid"] = linkedJID
+					// Surface the phone number separately for convenience.
+					if at := strings.Index(linkedJID, "@"); at > 0 {
+						data["phone"] = linkedJID[:at]
+					}
+				}
+				return out.WriteJSON(os.Stdout, data)
 			}
 			if authed {
-				fmt.Fprintln(os.Stdout, "Authenticated.")
+				if linkedJID != "" {
+					fmt.Fprintf(os.Stdout, "Authenticated as %s\n", linkedJID)
+				} else {
+					fmt.Fprintln(os.Stdout, "Authenticated.")
+				}
 			} else {
 				fmt.Fprintln(os.Stdout, "Not authenticated. Run `wacli auth`.")
 			}
