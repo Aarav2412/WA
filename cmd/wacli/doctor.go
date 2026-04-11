@@ -31,6 +31,7 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			}
 			storeDir, _ = filepath.Abs(storeDir)
 
+			// Check lock status independently of opening the app.
 			var lockHeld bool
 			var lockInfo string
 			if b, err := os.ReadFile(filepath.Join(storeDir, "LOCK")); err == nil {
@@ -42,42 +43,53 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				lockHeld = true
 			}
 
+			// Open app in best-effort mode: a corrupted or missing store should
+			// not prevent the user from seeing STORE/LOCKED/AUTHENTICATED output.
+			var appErr string
 			a, lk, err := newApp(ctx, flags, connect, true)
 			if err != nil {
-				return err
+				appErr = err.Error()
+			} else {
+				defer closeApp(a, lk)
 			}
-			defer closeApp(a, lk)
 
+			// Auth info — only available when app opened successfully.
 			var authed bool
 			var connected bool
 			var linkedJID string
-
-			if err := a.OpenWA(); err == nil {
-				authed = a.WA().IsAuthed()
-				if authed {
-					linkedJID = a.WA().LinkedJID()
+			if a != nil {
+				if err := a.OpenWA(); err == nil {
+					authed = a.WA().IsAuthed()
+					if authed {
+						linkedJID = a.WA().LinkedJID()
+					}
+				}
+				if connect && authed {
+					if err := a.Connect(ctx, false, nil); err == nil {
+						connected = true
+					}
 				}
 			}
-			if connect && authed {
-				if err := a.Connect(ctx, false, nil); err == nil {
-					connected = true
-				}
-			}
 
-			// Store stats — best-effort, don't fail if DB is locked.
+			// FTS status.
+			ftsEnabled := a != nil && a.DB().HasFTS()
+
+			// Store stats — best-effort.
 			type storeStats struct {
-				Messages  int64  `json:"messages"`
-				Chats     int64  `json:"chats"`
-				Contacts  int64  `json:"contacts"`
+				Messages   int64  `json:"messages"`
+				Chats      int64  `json:"chats"`
+				Contacts   int64  `json:"contacts"`
 				LastSyncAt string `json:"last_sync_at,omitempty"`
 			}
 			var stats storeStats
-			if s, err := a.DB().Stats(); err == nil {
-				stats.Messages = s.Messages
-				stats.Chats = s.Chats
-				stats.Contacts = s.Contacts
-				if s.LastMsgTS > 0 {
-					stats.LastSyncAt = time.Unix(s.LastMsgTS, 0).UTC().Format(time.RFC3339)
+			if a != nil {
+				if s, err := a.DB().Stats(); err == nil {
+					stats.Messages = s.Messages
+					stats.Chats = s.Chats
+					stats.Contacts = s.Contacts
+					if s.LastMsgTS > 0 {
+						stats.LastSyncAt = time.Unix(s.LastMsgTS, 0).UTC().Format(time.RFC3339)
+					}
 				}
 			}
 
@@ -90,6 +102,7 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				Connected  bool       `json:"connected"`
 				FTSEnabled bool       `json:"fts_enabled"`
 				Stats      storeStats `json:"store"`
+				StoreError string     `json:"store_error,omitempty"`
 			}
 
 			rep := report{
@@ -99,8 +112,9 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				Authed:     authed,
 				LinkedJID:  linkedJID,
 				Connected:  connected,
-				FTSEnabled: a.DB().HasFTS(),
+				FTSEnabled: ftsEnabled,
 				Stats:      stats,
+				StoreError: appErr,
 			}
 
 			if flags.asJSON {
@@ -129,6 +143,10 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			}
 			_ = w.Flush()
 
+			if rep.StoreError != "" {
+				fmt.Fprintf(os.Stdout, "\nERROR: store could not be opened: %s\n", rep.StoreError)
+				fmt.Fprintln(os.Stdout, "Tip: check that the store directory exists and is not corrupted.")
+			}
 			if rep.LockHeld {
 				fmt.Fprintln(os.Stdout, "\nTip: stop the running `wacli sync` before running write operations.")
 			}
