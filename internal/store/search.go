@@ -21,6 +21,9 @@ func (d *DB) SearchMessages(p SearchMessagesParams) ([]Message, error) {
 	if strings.TrimSpace(p.Query) == "" {
 		return nil, fmt.Errorf("query is required")
 	}
+	if p.HasMedia && normalizedMessageType(p.Type) == "text" {
+		return nil, fmt.Errorf("cannot combine has-media with type=text")
+	}
 	if p.Limit <= 0 {
 		p.Limit = 50
 	}
@@ -80,7 +83,7 @@ func applyMessageFilters(query string, args []interface{}, p SearchMessagesParam
 	if p.HasMedia {
 		query += " AND COALESCE(m.media_type,'') != ''"
 	}
-	if msgType := strings.ToLower(strings.TrimSpace(p.Type)); msgType != "" {
+	if msgType := normalizedMessageType(p.Type); msgType != "" {
 		if msgType == "text" {
 			query += " AND COALESCE(m.media_type,'') = ''"
 		} else {
@@ -89,4 +92,8 @@ func applyMessageFilters(query string, args []interface{}, p SearchMessagesParam
 		}
 	}
 	return query, args
+}
+
+func normalizedMessageType(s string) string {
+	return strings.ToLower(strings.TrimSpace(s))
 }

@@ -196,6 +196,10 @@ func TestSearchMessagesFiltersByHasMediaAndType(t *testing.T) {
 	if len(results) != 1 || results[0].MsgID != "image-1" {
 		t.Fatalf("expected only image-1 for type=image search, got %+v", results)
 	}
+
+	if _, err := db.SearchMessages(SearchMessagesParams{Query: "report", Limit: 10, HasMedia: true, Type: "text"}); err == nil {
+		t.Fatalf("expected has-media and type=text to be rejected")
+	}
 }
 
 func TestMediaDownloadInfoAndMarkDownloaded(t *testing.T) {
