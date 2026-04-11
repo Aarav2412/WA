@@ -9,7 +9,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/steipete/wacli/internal/out"
 	"github.com/steipete/wacli/internal/store"
+	"strings"
+
 	"github.com/steipete/wacli/internal/wa"
+	"go.mau.fi/whatsmeow/types"
 )
 
 func newSendCmd(flags *rootFlags) *cobra.Command {
@@ -25,6 +28,8 @@ func newSendCmd(flags *rootFlags) *cobra.Command {
 func newSendTextCmd(flags *rootFlags) *cobra.Command {
 	var to string
 	var message string
+	var replyTo string
+	var replyToSender string
 
 	cmd := &cobra.Command{
 		Use:   "text",
@@ -55,7 +60,19 @@ func newSendTextCmd(flags *rootFlags) *cobra.Command {
 				return err
 			}
 
-			msgID, err := a.WA().SendText(ctx, toJID, message)
+			var msgID types.MessageID
+			if strings.TrimSpace(replyTo) != "" {
+				var senderJID types.JID
+				if strings.TrimSpace(replyToSender) != "" {
+					senderJID, err = wa.ParseUserOrJID(replyToSender)
+					if err != nil {
+						return fmt.Errorf("invalid --reply-to-sender: %w", err)
+					}
+				}
+				msgID, err = a.WA().SendTextReply(ctx, toJID, message, types.MessageID(replyTo), senderJID)
+			} else {
+				msgID, err = a.WA().SendText(ctx, toJID, message)
+			}
 			if err != nil {
 				return err
 			}
@@ -90,5 +107,7 @@ func newSendTextCmd(flags *rootFlags) *cobra.Command {
 
 	cmd.Flags().StringVar(&to, "to", "", "recipient phone number or JID")
 	cmd.Flags().StringVar(&message, "message", "", "message text")
+	cmd.Flags().StringVar(&replyTo, "reply-to", "", "message ID to reply/quote")
+	cmd.Flags().StringVar(&replyToSender, "reply-to-sender", "", "sender JID of the quoted message (required for group replies)")
 	return cmd
 }

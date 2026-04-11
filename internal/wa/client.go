@@ -370,3 +370,34 @@ func (c *Client) ReconnectWithBackoff(ctx context.Context, minDelay, maxDelay ti
 		}
 	}
 }
+
+// SendTextReply sends a text message as a reply (quote) to an existing message.
+// replyToID is the message ID being quoted; replyToSender is the JID of the
+// author of that message (required for group messages, can be empty for DMs).
+func (c *Client) SendTextReply(ctx context.Context, to types.JID, text string, replyToID types.MessageID, replyToSender types.JID) (types.MessageID, error) {
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if cli == nil || !cli.IsConnected() {
+		return "", fmt.Errorf("not connected")
+	}
+
+	stanzaID := string(replyToID)
+	participant := replyToSender.String()
+
+	msg := &waProto.Message{
+		ExtendedTextMessage: &waProto.ExtendedTextMessage{
+			Text: &text,
+			ContextInfo: &waProto.ContextInfo{
+				StanzaID:    &stanzaID,
+				Participant: &participant,
+			},
+		},
+	}
+
+	resp, err := cli.SendMessage(ctx, to, msg)
+	if err != nil {
+		return "", err
+	}
+	return resp.ID, nil
+}
