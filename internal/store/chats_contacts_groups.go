@@ -276,3 +276,25 @@ func (d *DB) RemoveTag(jid, tag string) error {
 	_, err := d.sql.Exec(`DELETE FROM contact_tags WHERE jid = ? AND tag = ?`, jid, tag)
 	return err
 }
+
+// StoreStats holds summary counts for the local message store.
+type StoreStats struct {
+	Messages  int64
+	Chats     int64
+	Contacts  int64
+	LastMsgTS int64 // unix seconds; 0 if no messages
+}
+
+// Stats returns summary counts for the local message store.
+func (d *DB) Stats() (StoreStats, error) {
+	var s StoreStats
+	row := d.sql.QueryRow(`
+		SELECT
+			(SELECT COUNT(*) FROM messages),
+			(SELECT COUNT(*) FROM chats),
+			(SELECT COUNT(*) FROM contacts),
+			COALESCE((SELECT MAX(ts) FROM messages), 0)
+	`)
+	err := row.Scan(&s.Messages, &s.Chats, &s.Contacts, &s.LastMsgTS)
+	return s, err
+}

@@ -250,3 +250,5 @@ func (f *fakeWA) Logout(ctx context.Context) error {
 	f.authed = false
 	return nil
 }
+
+func (f *fakeWA) LinkedJID() string { return "5491112345678@s.whatsapp.net" }

@@ -370,3 +370,15 @@ func (c *Client) ReconnectWithBackoff(ctx context.Context, minDelay, maxDelay ti
 		}
 	}
 }
+
+// LinkedJID returns the JID of the linked WhatsApp account, or an empty
+// string if not authenticated.
+func (c *Client) LinkedJID() string {
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if cli == nil || cli.Store == nil || cli.Store.ID == nil {
+		return ""
+	}
+	return cli.Store.ID.ToNonAD().String()
+}
