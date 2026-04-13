@@ -91,6 +91,7 @@ Defaults to `~/.wacli` (override with `--store DIR`).
 
 ## Environment overrides
 
+- `WACLI_STORE_DIR`: override the store directory (default: `~/.wacli`). Equivalent to `--store`.
 - `WACLI_DEVICE_LABEL`: set the linked device label (shown in WhatsApp).
 - `WACLI_DEVICE_PLATFORM`: override the linked device platform (defaults to `CHROME` if unset or invalid).
 
@@ -117,7 +118,7 @@ This loops through chats already known in your local DB:
 
 ```bash
 pnpm -s wacli -- --json chats list --limit 100000 \
-  | jq -r '.[].JID' \
+  | jq -r '.data[].JID' \
   | while read -r jid; do
       pnpm -s wacli -- history backfill --chat "$jid" --requests 3 --count 50
     done
