@@ -237,13 +237,14 @@ func TestSyncStoresDisplayText(t *testing.T) {
 	}
 }
 
-func TestSyncMediaEnqueueDropsOverflow(t *testing.T) {
+func TestSyncMediaEnqueueNoGoroutineLeak(t *testing.T) {
 	a := newTestApp(t)
 	f := newFakeWA()
 	a.wa = f
 
-	// Slow downloads so workers can't drain the channel during event processing.
-	f.downloadDelay = 5 * time.Second
+	// Moderate download delay to create backpressure — workers can't drain
+	// the channel instantly, but the blocking send won't hang.
+	f.downloadDelay = 10 * time.Millisecond
 
 	chat := types.JID{User: "123", Server: types.DefaultUserServer}
 	f.contacts[chat.ToNonAD()] = types.ContactInfo{
@@ -287,13 +288,14 @@ func TestSyncMediaEnqueueDropsOverflow(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	_, err := a.Sync(ctx, SyncOptions{
+	res, err := a.Sync(ctx, SyncOptions{
 		Mode:          SyncModeFollow,
 		AllowQR:       false,
 		DownloadMedia: true,
 		AfterConnect: func(_ context.Context) error {
-			// All 600 events have been emitted by now. With slow workers,
-			// the 512-slot channel is full and overflow goroutines are blocked.
+			// All 600 events have been emitted by now. Workers are running
+			// but slow, so the channel may be full. Check that no unbounded
+			// goroutines were spawned to handle overflow.
 			goroutinesDuring = runtime.NumGoroutine()
 			cancel()
 			return nil
@@ -303,8 +305,15 @@ func TestSyncMediaEnqueueDropsOverflow(t *testing.T) {
 		t.Fatalf("Sync: %v", err)
 	}
 
+	// All 600 messages should be stored regardless of media queue pressure.
+	if res.MessagesStored != 600 {
+		t.Fatalf("expected 600 messages stored, got %d", res.MessagesStored)
+	}
+
 	// Before the fix, overflow media jobs spawned ~88 blocked goroutines
-	// (600 messages - 512 channel slots). With the fix, overflow is dropped.
+	// (600 messages - 512 channel slots, workers started after Connect).
+	// With the fix, workers start before Connect and provide backpressure,
+	// so no extra goroutines are needed.
 	leaked := goroutinesDuring - goroutinesBefore
 	if leaked > 20 {
 		t.Fatalf("goroutine leak: %d new goroutines during sync with 600 media messages (before=%d, during=%d)",
