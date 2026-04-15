@@ -250,3 +250,7 @@ func (f *fakeWA) Logout(ctx context.Context) error {
 	f.authed = false
 	return nil
 }
+
+func (f *fakeWA) SendTextReply(_ context.Context, to types.JID, text string, replyToID types.MessageID, _ types.JID) (types.MessageID, error) {
+	return "reply-msg-id", nil
+}

@@ -45,6 +45,7 @@ type WAClient interface {
 	DecryptReaction(ctx context.Context, reaction *events.Message) (*waProto.ReactionMessage, error)
 	RequestHistorySyncOnDemand(ctx context.Context, lastKnown types.MessageInfo, count int) (types.MessageID, error)
 	Logout(ctx context.Context) error
+	SendTextReply(ctx context.Context, to types.JID, text string, replyToID types.MessageID, replyToSender types.JID) (types.MessageID, error)
 }
 
 type Options struct {
