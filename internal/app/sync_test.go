@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"runtime"
 	"testing"
 	"time"
 
@@ -232,6 +234,89 @@ func TestSyncStoresDisplayText(t *testing.T) {
 	}
 	if msg.DisplayText != "Reacted 👍 to hello" {
 		t.Fatalf("unexpected reaction display text: %q", msg.DisplayText)
+	}
+}
+
+func TestSyncMediaEnqueueHandlesOverflow(t *testing.T) {
+	a := newTestApp(t)
+	f := newFakeWA()
+	a.wa = f
+
+	// Slow downloads so the media queue fills, but not so slow that the test
+	// takes an unreasonable amount of time to finish once backpressure kicks in.
+	f.downloadDelay = 20 * time.Millisecond
+
+	chat := types.JID{User: "123", Server: types.DefaultUserServer}
+	f.contacts[chat.ToNonAD()] = types.ContactInfo{
+		Found:    true,
+		FullName: "Alice",
+		PushName: "Alice",
+	}
+
+	// Create 600 media messages — more than the 512 channel buffer.
+	base := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	var msgs []interface{}
+	for i := 0; i < 600; i++ {
+		msgs = append(msgs, &events.Message{
+			Info: types.MessageInfo{
+				MessageSource: types.MessageSource{
+					Chat:     chat,
+					Sender:   chat,
+					IsFromMe: false,
+					IsGroup:  false,
+				},
+				ID:        fmt.Sprintf("m-%d", i),
+				Timestamp: base.Add(time.Duration(i) * time.Second),
+				PushName:  "Alice",
+			},
+			Message: &waProto.Message{
+				ImageMessage: &waProto.ImageMessage{
+					Mimetype:      proto.String("image/jpeg"),
+					DirectPath:    proto.String("/direct"),
+					MediaKey:      []byte{1},
+					FileSHA256:    []byte{2},
+					FileEncSHA256: []byte{3},
+					FileLength:    proto.Uint64(10),
+				},
+			},
+		})
+	}
+	f.connectEvents = msgs
+
+	goroutinesBefore := runtime.NumGoroutine()
+	var goroutinesDuring int
+
+	ctx, cancel := context.WithCancel(context.Background())
+	totalJobs := len(msgs)
+
+	_, err := a.Sync(ctx, SyncOptions{
+		Mode:          SyncModeFollow,
+		AllowQR:       false,
+		DownloadMedia: true,
+		AfterConnect: func(_ context.Context) error {
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				if f.downloadCount.Load() >= int64(totalJobs) {
+					goroutinesDuring = runtime.NumGoroutine()
+					cancel()
+					return nil
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			goroutinesDuring = runtime.NumGoroutine()
+			cancel()
+			return fmt.Errorf("expected %d media downloads, got %d", totalJobs, f.downloadCount.Load())
+		},
+	})
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+
+	// The queue should be backpressured, not leak goroutines or drop media jobs.
+	leaked := goroutinesDuring - goroutinesBefore
+	if leaked > 20 {
+		t.Fatalf("goroutine leak: %d new goroutines during sync with 600 media messages (before=%d, during=%d)",
+			leaked, goroutinesBefore, goroutinesDuring)
 	}
 }
 
