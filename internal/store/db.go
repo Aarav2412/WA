@@ -38,6 +38,20 @@ func Open(path string) (*DB, error) {
 		_ = db.Close()
 		return nil, err
 	}
+
+	// Ensure the DB file and WAL/SHM sidecars are owner-only regardless of umask.
+	// Must run after init() because sql.Open is lazy; the file is not
+	// created until the first query (PRAGMAs in init).
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		p := path + suffix
+		if _, statErr := os.Stat(p); statErr == nil {
+			if err := os.Chmod(p, 0o600); err != nil {
+				_ = db.Close()
+				return nil, fmt.Errorf("chmod %s: %w", filepath.Base(p), err)
+			}
+		}
+	}
+
 	return s, nil
 }
 
