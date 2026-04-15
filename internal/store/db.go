@@ -10,6 +10,8 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
+var chmodFile = os.Chmod
+
 type DB struct {
 	path       string
 	sql        *sql.DB
@@ -38,6 +40,15 @@ func Open(path string) (*DB, error) {
 		_ = db.Close()
 		return nil, err
 	}
+
+	// Ensure SQLite artifacts are owner-only regardless of umask.
+	// Must run after init() because sql.Open is lazy; the file is not
+	// created until the first query (PRAGMAs in init).
+	if err := chmodSQLiteArtifacts(path); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+
 	return s, nil
 }
 
@@ -56,4 +67,14 @@ func (d *DB) init() error {
 	_, _ = d.sql.Exec("PRAGMA foreign_keys=ON;")
 
 	return d.ensureSchema()
+}
+
+func chmodSQLiteArtifacts(path string) error {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		target := path + suffix
+		if err := chmodFile(target, 0o600); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("chmod %s: %w", target, err)
+		}
+	}
+	return nil
 }

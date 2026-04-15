@@ -2,7 +2,10 @@ package store
 
 import (
 	"database/sql"
+	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -27,6 +30,81 @@ func countRows(t *testing.T, db *sql.DB, q string, args ...any) int {
 		t.Fatalf("countRows scan: %v", err)
 	}
 	return n
+}
+
+func TestDBFilePermissions(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "perm-test.db")
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+
+	if err := db.UpsertChat("123@s.whatsapp.net", "dm", "Alice", time.Now()); err != nil {
+		t.Fatalf("UpsertChat: %v", err)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("Stat db file: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("expected db file permissions 0600, got %04o", perm)
+	}
+
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		sidecar := path + suffix
+		info, err := os.Stat(sidecar)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			t.Fatalf("Stat %s: %v", sidecar, err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("expected %s permissions 0600, got %04o", sidecar, perm)
+		}
+	}
+
+	// Verify a sub-directory created by Open uses 0700.
+	subDir := filepath.Join(dir, "sub")
+	subPath := filepath.Join(subDir, "nested.db")
+	db2, err := Open(subPath)
+	if err != nil {
+		t.Fatalf("Open nested: %v", err)
+	}
+	defer db2.Close()
+
+	subInfo, err := os.Stat(subDir)
+	if err != nil {
+		t.Fatalf("Stat sub dir: %v", err)
+	}
+	if perm := subInfo.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("expected sub dir permissions 0700, got %04o", perm)
+	}
+}
+
+func TestChmodSQLiteArtifactsIncludesTargetPath(t *testing.T) {
+	orig := chmodFile
+	t.Cleanup(func() { chmodFile = orig })
+
+	want := filepath.Join(t.TempDir(), "db.sqlite-wal")
+	chmodFile = func(target string, mode os.FileMode) error {
+		if target == want {
+			return errors.New("boom")
+		}
+		return nil
+	}
+
+	err := chmodSQLiteArtifacts(strings.TrimSuffix(want, "-wal"))
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("expected error to include target path %q, got %v", want, err)
+	}
 }
 
 func TestUpsertChatNameAndLastMessageTS(t *testing.T) {
