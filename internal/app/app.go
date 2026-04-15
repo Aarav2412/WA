@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -55,9 +56,17 @@ type Options struct {
 }
 
 type App struct {
-	opts Options
-	wa   WAClient
-	db   *store.DB
+	opts       Options
+	wa         WAClient
+	db         *store.DB
+	hookChan   chan parsedMessageJob
+	httpClient *http.Client
+}
+
+type parsedMessageJob struct {
+	pm       wa.ParsedMessage
+	opts     SyncOptions
+	attempts int
 }
 
 func New(opts Options) (*App, error) {
@@ -75,7 +84,13 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 
-	return &App{opts: opts, db: db}, nil
+	return &App{
+		opts: opts,
+		db:   db,
+		httpClient: &http.Client{
+			Timeout: 15 * time.Second,
+		},
+	}, nil
 }
 
 func (a *App) OpenWA() error {
@@ -127,4 +142,26 @@ func (a *App) Connect(ctx context.Context, allowQR bool, qrWriter func(string)) 
 		AllowQR:  allowQR,
 		OnQRCode: qrWriter,
 	})
+}
+
+func (a *App) StartHookWorkers(ctx context.Context, numWorkers int) {
+	if a.hookChan != nil {
+		return
+	}
+	a.hookChan = make(chan parsedMessageJob, 100)
+	for i := 0; i < numWorkers; i++ {
+		go func() {
+			for {
+				select {
+				case job, ok := <-a.hookChan:
+					if !ok {
+						return
+					}
+					a.dispatchHooks(ctx, job.opts, job.pm, job.attempts)
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
 }

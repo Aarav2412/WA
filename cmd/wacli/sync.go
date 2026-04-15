@@ -18,6 +18,12 @@ func newSyncCmd(flags *rootFlags) *cobra.Command {
 	var downloadMedia bool
 	var refreshContacts bool
 	var refreshGroups bool
+	var execCommand string
+	var webhookURL string
+	var webhookSecret string
+	var webhookMaxRetries int
+	var webhookRetryDelay time.Duration
+	var hookWorkers int
 
 	cmd := &cobra.Command{
 		Use:   "sync",
@@ -36,6 +42,11 @@ func newSyncCmd(flags *rootFlags) *cobra.Command {
 				return err
 			}
 
+			// Start hook workers if a command or webhook is provided
+			if execCommand != "" || webhookURL != "" {
+				a.StartHookWorkers(ctx, hookWorkers)
+			}
+
 			mode := appPkg.SyncModeFollow
 			if once {
 				mode = appPkg.SyncModeOnce
@@ -46,13 +57,18 @@ func newSyncCmd(flags *rootFlags) *cobra.Command {
 			}
 
 			res, err := a.Sync(ctx, appPkg.SyncOptions{
-				Mode:            mode,
-				AllowQR:         false,
-				DownloadMedia:   downloadMedia,
-				RefreshContacts: refreshContacts,
-				RefreshGroups:   refreshGroups,
-				IdleExit:        idleExit,
-				MaxReconnect:    maxReconnect,
+				Mode:              mode,
+				AllowQR:           false,
+				DownloadMedia:     downloadMedia,
+				RefreshContacts:   refreshContacts,
+				RefreshGroups:     refreshGroups,
+				IdleExit:          idleExit,
+				MaxReconnect:      maxReconnect,
+				ExecCommand:       execCommand,
+				WebhookURL:        webhookURL,
+				WebhookSecret:     webhookSecret,
+				WebhookMaxRetries: webhookMaxRetries,
+				WebhookRetryDelay: webhookRetryDelay,
 			})
 			if err != nil {
 				return err
@@ -76,5 +92,11 @@ func newSyncCmd(flags *rootFlags) *cobra.Command {
 	cmd.Flags().BoolVar(&downloadMedia, "download-media", false, "download media in the background during sync")
 	cmd.Flags().BoolVar(&refreshContacts, "refresh-contacts", false, "refresh contacts from session store into local DB")
 	cmd.Flags().BoolVar(&refreshGroups, "refresh-groups", false, "refresh joined groups (live) into local DB")
+	cmd.Flags().StringVar(&execCommand, "exec", "", "command to execute on new message (JSON passed via STDIN)")
+	cmd.Flags().StringVar(&webhookURL, "webhook", "", "URL to POST new message JSON")
+	cmd.Flags().StringVar(&webhookSecret, "webhook-secret", "", "HMAC-SHA256 secret for X-Wacli-Signature header")
+	cmd.Flags().IntVar(&webhookMaxRetries, "webhook-max-retries", 3, "maximum number of retry attempts for webhooks")
+	cmd.Flags().DurationVar(&webhookRetryDelay, "webhook-retry-delay", 5*time.Second, "initial delay for webhook retries")
+	cmd.Flags().IntVar(&hookWorkers, "hook-workers", 4, "number of parallel workers for hook dispatch")
 	return cmd
 }
