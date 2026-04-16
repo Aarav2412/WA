@@ -24,10 +24,10 @@ Other artifacts:
 
 ## Homebrew Tap
 
-The tap formula lives in `../homebrew-tap/Formula/wacli.rb`.
+The release workflow updates `steipete/homebrew-tap/Formula/wacli.rb` automatically after the macOS artifact is published.
 
-Once a release exists, update the tap formula by running the `Update Formula` workflow in the tap repo with:
+Required repository secret:
 
-- `formula`: `wacli`
-- `tag`: `vX.Y.Z`
-- `repository`: `steipete/wacli`
+- `HOMEBREW_TAP_TOKEN`: token with write access to `steipete/homebrew-tap`
+
+To backfill an existing release, rerun the `release` workflow manually with `tag: vX.Y.Z`.
