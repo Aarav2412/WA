@@ -140,6 +140,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOptions) (SyncResult, error) {
 			fmt.Fprintf(os.Stderr, "\rSynced %d messages...", messagesStored.Load())
 		case *events.Connected:
 			fmt.Fprintln(os.Stderr, "\nConnected.")
+			lastEvent.Store(time.Now().UTC().UnixNano())
 		case *events.Disconnected:
 			fmt.Fprintln(os.Stderr, "\nDisconnected.")
 			select {
