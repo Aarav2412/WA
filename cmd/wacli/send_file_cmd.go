@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"github.com/steipete/wacli/internal/app"
+	"github.com/steipete/wacli/internal/lock"
 	"github.com/steipete/wacli/internal/out"
-	"github.com/steipete/wacli/internal/wa"
 )
 
 func newSendFileCmd(flags *rootFlags) *cobra.Command {
@@ -25,41 +28,57 @@ func newSendFileCmd(flags *rootFlags) *cobra.Command {
 				return fmt.Errorf("--to and --file are required")
 			}
 
+			absFilePath, err := filepath.Abs(filePath)
+			if err != nil {
+				return fmt.Errorf("resolve file path: %w", err)
+			}
+
 			ctx, cancel := withTimeout(context.Background(), flags)
 			defer cancel()
 
+			params := app.SendFileParams{
+				To:       to,
+				FilePath: absFilePath,
+				Filename: filename,
+				Caption:  caption,
+				MIMEType: mimeOverride,
+			}
+
+			var res app.SendResult
 			a, lk, err := newApp(ctx, flags, true, false)
 			if err != nil {
-				return err
-			}
-			defer closeApp(a, lk)
-
-			if err := a.EnsureAuthed(); err != nil {
-				return err
-			}
-			if err := a.Connect(ctx, false, nil); err != nil {
-				return err
-			}
-
-			toJID, err := wa.ParseUserOrJID(to)
-			if err != nil {
-				return err
-			}
-
-			msgID, meta, err := sendFile(ctx, a, toJID, filePath, filename, caption, mimeOverride)
-			if err != nil {
-				return err
+				if !errors.Is(err, lock.ErrLocked) {
+					return err
+				}
+				lockErr := err
+				res, err = app.DelegateSendFile(ctx, resolveStoreDir(flags), params)
+				if err != nil {
+					if errors.Is(err, app.ErrSendDelegateUnavailable) {
+						return lockErr
+					}
+					return err
+				}
+			} else {
+				defer closeApp(a, lk)
+				res, err = a.SendFile(ctx, params)
+				if err != nil {
+					return err
+				}
 			}
 
 			if flags.asJSON {
 				return out.WriteJSON(os.Stdout, map[string]any{
 					"sent": true,
-					"to":   toJID.String(),
-					"id":   msgID,
-					"file": meta,
+					"to":   res.To,
+					"id":   res.ID,
+					"file": map[string]string{
+						"name":      res.File.Name,
+						"mime_type": res.File.MIMEType,
+						"media":     res.File.Media,
+					},
 				})
 			}
-			fmt.Fprintf(os.Stdout, "Sent %s to %s (id %s)\n", meta["name"], toJID.String(), msgID)
+			fmt.Fprintf(os.Stdout, "Sent %s to %s (id %s)\n", res.File.Name, res.To, res.ID)
 			return nil
 		},
 	}
