@@ -135,6 +135,14 @@ func (f *fakeWA) GetAllContacts(ctx context.Context) (map[types.JID]types.Contac
 	return out, nil
 }
 
+func (f *fakeWA) GetUserInfo(ctx context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error) {
+	return map[types.JID]types.UserInfo{}, nil
+}
+
+func (f *fakeWA) ResolveRecipientJID(ctx context.Context, jid types.JID) (types.JID, error) {
+	return jid.ToNonAD(), nil
+}
+
 func (f *fakeWA) GetJoinedGroups(ctx context.Context) ([]*types.GroupInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -250,3 +258,17 @@ func (f *fakeWA) Logout(ctx context.Context) error {
 	f.authed = false
 	return nil
 }
+
+func (f *fakeWA) SendReaction(ctx context.Context, chat types.JID, targetMsgID types.MessageID, emoji string) (types.MessageID, error) {
+	return types.MessageID("reactionid"), nil
+}
+
+func (f *fakeWA) RemoteDelete(ctx context.Context, chat types.JID, targetMsgID types.MessageID) (types.MessageID, error) {
+	return types.MessageID("deleteid"), nil
+}
+
+func (f *fakeWA) SendFile(ctx context.Context, to types.JID, filePath, caption, mimeOverride string) (wa.SendFileResult, error) {
+	return wa.SendFileResult{MsgID: "fileid", MimeType: "application/octet-stream", MediaType: "document", Filename: "test.bin"}, nil
+}
+
+func (f *fakeWA) SelfJID() string { return "test@s.whatsapp.net" }
